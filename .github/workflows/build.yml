@@ -1,0 +1,36 @@
+name: build-apk
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      V: "4.8"
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/debug.keystore
+      GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+      GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android  # Android's public debug default, not a secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "17"}
+      - name: Unzip newest project zip
+        run: unzip -qo "$(ls -t HandSlap-godot*.zip | sort -V | tail -1)" -d game
+      - name: Install Godot and templates
+        run: |
+          B=https://github.com/godotengine/godot/releases/download/$V-stable
+          curl -sSfLo g.zip $B/Godot_v$V-stable_linux.x86_64.zip
+          curl -sSfLo t.tpz $B/Godot_v$V-stable_export_templates.tpz
+          unzip -q g.zip && mv Godot_v$V-stable_linux.x86_64 godot
+          D=~/.local/share/godot/export_templates/$V.stable
+          mkdir -p $D && unzip -qj t.tpz -d $D
+          keytool -genkeypair -keystore ~/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Debug
+          mkdir -p ~/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > ~/.config/godot/editor_settings-$V.tres
+      - name: Export APK
+        run: |
+          mkdir -p game/build
+          ./godot --headless --path game --import
+          ./godot --headless --path game --export-debug Android build/HandSlap.apk
+          test -s game/build/HandSlap.apk
+      - uses: actions/upload-artifact@v4
+        with: {name: HandSlap-apk, path: game/build/HandSlap.apk}
